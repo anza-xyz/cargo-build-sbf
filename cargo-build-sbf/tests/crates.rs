@@ -629,3 +629,27 @@ fn test_lockfile_contention() {
 
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+#[serial]
+fn test_cargo_test_sbf_unmatched_package() {
+    let cwd = env::current_dir().expect("Unable to get current working directory");
+    let toml = cwd
+        .join("tests")
+        .join("crates")
+        .join("noop")
+        .join("Cargo.toml");
+    let toml = format!("{}", toml.display());
+    // `no` and `file` are substrings of noop's package ID, but not its name.
+    for spec in ["pkgA", "no", "file"] {
+        cargo_bin_cmd!("cargo-test-sbf")
+            .env("RUST_LOG", "debug")
+            .args(["--manifest-path", &toml, "-p", spec])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(format!(
+                "`-p {spec}` did not match any Solana program package"
+            )))
+            .stderr(predicate::str::contains("test root package").not());
+    }
+}

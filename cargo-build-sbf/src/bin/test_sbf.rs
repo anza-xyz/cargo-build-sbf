@@ -161,6 +161,12 @@ fn test_solana_package(
     );
 }
 
+/// Whether `package` is selected by the `-p` values in `packages`. `-p` names a package, so it
+/// is compared with the package name exactly. No `-p` selects every package.
+fn is_package_selected(packages: &[String], package: &cargo_metadata::Package) -> bool {
+    packages.is_empty() || packages.contains(&package.name)
+}
+
 fn test_solana(config: Config, manifest_path: Option<PathBuf>) {
     let mut metadata_command = cargo_metadata::MetadataCommand::new();
     if let Some(manifest_path) = manifest_path.as_ref() {
@@ -177,11 +183,7 @@ fn test_solana(config: Config, manifest_path: Option<PathBuf>) {
 
     if let Some(root_package) = metadata.root_package()
         && !config.workspace
-        && (config.packages.is_empty()
-            || config
-                .packages
-                .iter()
-                .any(|p| root_package.id.repr.contains(p)))
+        && is_package_selected(&config.packages, root_package)
     {
         debug!("test root package {:?}", root_package.id);
         test_solana_package(&config, metadata.target_directory.as_ref(), root_package);
@@ -203,12 +205,21 @@ fn test_solana(config: Config, manifest_path: Option<PathBuf>) {
         })
         .collect::<Vec<_>>();
 
+    let mut tested_any = false;
     for package in all_sbf_packages {
-        if config.packages.is_empty() || config.packages.iter().any(|p| package.id.repr.contains(p))
-        {
+        if is_package_selected(&config.packages, package) {
             debug!("test package {:?}", package.id);
             test_solana_package(&config, metadata.target_directory.as_ref(), package);
+            tested_any = true;
         }
+    }
+
+    if !config.packages.is_empty() && !tested_any {
+        error!(
+            "`-p {}` did not match any Solana program package",
+            config.packages.join(" -p ")
+        );
+        exit(1);
     }
 }
 
@@ -422,4 +433,44 @@ fn main() {
 
     // Repeat the warning so the test output doesn't bury it.
     warn_if_installed_with_solana_cli();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn noop_package() -> cargo_metadata::Package {
+        let metadata = cargo_metadata::MetadataCommand::new()
+            .manifest_path(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests")
+                    .join("crates")
+                    .join("noop")
+                    .join("Cargo.toml"),
+            )
+            .no_deps()
+            .exec()
+            .unwrap();
+        metadata.root_package().unwrap().clone()
+    }
+
+    fn selected(packages: &[&str], package: &cargo_metadata::Package) -> bool {
+        let packages = packages.iter().map(ToString::to_string).collect::<Vec<_>>();
+        is_package_selected(&packages, package)
+    }
+
+    #[test]
+    fn test_package_selection_matches_exact_name() {
+        let noop = noop_package();
+        assert!(selected(&[], &noop));
+        assert!(selected(&["noop"], &noop));
+        assert!(selected(&["pkgA", "noop"], &noop));
+
+        // A substring of the name does not select the package.
+        assert!(!selected(&["no"], &noop));
+        // Nor does a substring of the package ID, e.g. its `path+file://` source.
+        assert!(noop.id.repr.contains("file"));
+        assert!(!selected(&["file"], &noop));
+        assert!(!selected(&["pkgA"], &noop));
+    }
 }
