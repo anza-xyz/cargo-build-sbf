@@ -361,6 +361,35 @@ fn test_workspace_metadata_tools_version() {
 
 #[test]
 #[serial]
+fn test_invalid_metadata_tools_version() {
+    // The value is not validated by clap, so it used to reach the semver parse
+    // in `validate_platform_tools_version` and panic there.
+    let cwd = env::current_dir().expect("Unable to get current working directory");
+    let toml = cwd
+        .join("tests")
+        .join("crates")
+        .join("invalid-metadata")
+        .join("Cargo.toml");
+    let toml = format!("{}", toml.display());
+    let output = cargo_bin_cmd!("cargo-build-sbf")
+        .env("RUST_LOG", "debug")
+        .args(["--manifest-path", &toml])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        !stderr.contains("panicked"),
+        "an invalid tools-version must be reported, not panic: {stderr}"
+    );
+    assert!(
+        stderr.contains("Invalid tools-version v1.5x"),
+        "the error has to name the invalid value: {stderr}"
+    );
+}
+
+#[test]
+#[serial]
 fn test_base_rust_version() {
     // A non-default tools version names its toolchain from this. It used to
     // look for `rustc` instead of `rustc.exe` on Windows and return "".
