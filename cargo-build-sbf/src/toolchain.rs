@@ -1,7 +1,7 @@
 use {
     crate::{
         config::Config,
-        utils::{platform_tools_cache_dir, spawn},
+        utils::{is_version_string, platform_tools_cache_dir, spawn},
     },
     bzip2::bufread::BzDecoder,
     indicatif::{ProgressBar, ProgressFinish, ProgressStyle},
@@ -576,6 +576,14 @@ pub fn install_and_link_tools(
             (None, None) => DEFAULT_PLATFORM_TOOLS_VERSION,
         }
     });
+
+    if let Err(err) = is_version_string(platform_tools_version) {
+        error!(
+            "Invalid tools-version {platform_tools_version} in the package or workspace metadata: \
+             {err}"
+        );
+        exit(1);
+    }
 
     let platform_tools_version =
         validate_platform_tools_version(platform_tools_version, DEFAULT_PLATFORM_TOOLS_VERSION);

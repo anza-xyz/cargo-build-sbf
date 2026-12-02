@@ -1,0 +1,13 @@
+[package]
+name = "invalid-metadata"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[package.metadata.solana]
+tools-version = "v1.5x"
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
