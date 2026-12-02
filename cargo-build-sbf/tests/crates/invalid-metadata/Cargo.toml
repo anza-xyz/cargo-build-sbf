@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-# An invalid value here must be reported by cargo-build-sbf, not panic.
 [package.metadata.solana]
 tools-version = "v1.5x"
 

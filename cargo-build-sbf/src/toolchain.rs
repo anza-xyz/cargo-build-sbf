@@ -577,9 +577,6 @@ pub fn install_and_link_tools(
         }
     });
 
-    // A version given on the command line is validated by clap, the ones from
-    // the package and workspace metadata are not. Check it here, otherwise the
-    // semver parse inside `validate_platform_tools_version` panics on a typo.
     if let Err(err) = is_version_string(platform_tools_version) {
         error!(
             "Invalid tools-version {platform_tools_version} in the package or workspace metadata: \
