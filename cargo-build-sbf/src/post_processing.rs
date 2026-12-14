@@ -93,7 +93,7 @@ fn patch_abi_v2_header(file_path: &PathBuf) {
     file.write_all(&4u32.to_le_bytes()).expect("File too small");
 }
 
-fn create_folders(config: &Config, deploy_folder: &PathBuf, debug_folder: &PathBuf) {
+pub(crate) fn create_folders(config: &Config, deploy_folder: &PathBuf, debug_folder: &PathBuf) {
     if !deploy_folder.exists() {
         create_directory(deploy_folder);
     }
@@ -119,7 +119,7 @@ fn strip_object(config: &Config, unstripped: &Path, stripped: &Path, llvm_bin: &
 }
 
 #[allow(clippy::too_many_arguments)]
-fn generate_debug_objects(
+pub(crate) fn generate_debug_objects(
     config: &Config,
     sbf_debug_dir: &Path,
     finalized_program: &str,
@@ -157,7 +157,7 @@ fn generate_debug_objects(
     program_debug_stripped
 }
 
-fn generate_release_objects(
+pub(crate) fn generate_release_objects(
     config: &Config,
     sbf_out_dir: &Path,
     program_unstripped_so: &Path,
@@ -317,7 +317,7 @@ pub fn post_process(
 const DENY_SYSCALLS: &[&str] = &["sol_alloc_free_"];
 
 /// Only supported for v3 for now
-fn verify_program(program_path: &Path) {
+pub(crate) fn verify_program(program_path: &Path) {
     struct DummyContextObject {}
     impl ContextObject for DummyContextObject {
         fn consume(&mut self, _amount: u64) {}
