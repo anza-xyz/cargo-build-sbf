@@ -9,8 +9,10 @@ use {
     solana_define_syscall::definitions::SYSCALLS,
     solana_sbpf::{
         declare_builtin_function, ebpf,
-        program::{BuiltinProgram, SBPFVersion},
-        verifier::{LocalVerifier, Verifier, VerifierError::InvalidSyscall},
+        elf::Executable,
+        error::EbpfError,
+        program::BuiltinProgram,
+        verifier::{LocalVerifier, VerifierError::InvalidSyscall},
         vm::ContextObject,
     },
     std::{
@@ -298,7 +300,7 @@ pub fn post_process(
         }
 
         if config.arch == "v3" {
-            verify_program(&program_unstripped_so, config);
+            verify_program(&program_unstripped_so);
         }
         if !config.debug {
             info!("To deploy this program:");
@@ -315,11 +317,7 @@ pub fn post_process(
 const DENY_SYSCALLS: &[&str] = &["sol_alloc_free_"];
 
 /// Only supported for v3 for now
-fn verify_program(program_path: &PathBuf, config: &Config) {
-    let sbpf_version = match config.arch {
-        "v3" => SBPFVersion::V3,
-        _ => unreachable!("Impossible based on clap argument validation and conditional"),
-    };
+fn verify_program(program_path: &Path) {
     struct DummyContextObject {}
     impl ContextObject for DummyContextObject {
         fn consume(&mut self, _amount: u64) {}
@@ -360,9 +358,11 @@ fn verify_program(program_path: &PathBuf, config: &Config) {
         }
     }
 
-    if let Err(verifier_error) =
-        LocalVerifier::verify(&program_data, sbpf_version, loader.get_function_registry())
-    {
+    let executable = match Executable::load(&program_data, loader.into()) {
+        Ok(executable) => executable,
+        Err(err) => return warn!("Failed to load program for verification: {err}"),
+    };
+    if let Err(EbpfError::VerifierError(verifier_error)) = executable.verify::<LocalVerifier>() {
         match verifier_error {
             InvalidSyscall(imm) if imm == ebpf::hash_symbol_name(b"sol_alloc_free_") => {
                 warn!(
