@@ -1,7 +1,8 @@
-use {cargo_metadata::camino::Utf8PathBuf, std::path::PathBuf};
+use {crate::toolchain::Toolchain, cargo_metadata::camino::Utf8PathBuf, std::path::PathBuf};
 
 #[derive(Debug)]
 pub struct Config<'a> {
+    pub toolchain: Toolchain,
     pub cargo_args: Vec<&'a str>,
     pub target_directory: Option<Utf8PathBuf>,
     pub sbf_out_dir: Option<PathBuf>,
@@ -32,6 +33,7 @@ pub struct Config<'a> {
 impl Default for Config<'_> {
     fn default() -> Self {
         Self {
+            toolchain: Toolchain::default(),
             cargo_args: vec![],
             target_directory: None,
             sbf_out_dir: None,

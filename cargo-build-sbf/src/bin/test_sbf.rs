@@ -1,6 +1,7 @@
 use {
-    cargo_build_sbf::utils::{
-        is_version_string, solana_cli::warn_if_installed_with_solana_cli, spawn,
+    cargo_build_sbf::{
+        toolchain::Toolchain,
+        utils::{is_version_string, solana_cli::warn_if_installed_with_solana_cli, spawn},
     },
     clap::{Arg, crate_description, crate_name, crate_version},
     log::*,
@@ -12,6 +13,7 @@ use {
 };
 
 struct Config<'a> {
+    toolchain: &'a str,
     sbf_out_dir: Option<String>,
     platform_tools_version: Option<String>,
     cargo: PathBuf,
@@ -35,6 +37,7 @@ struct Config<'a> {
 impl Default for Config<'_> {
     fn default() -> Self {
         Self {
+            toolchain: Toolchain::PLATFORM_TOOLS,
             sbf_out_dir: None,
             platform_tools_version: None,
             cargo: PathBuf::from("cargo"),
@@ -91,6 +94,9 @@ fn test_solana_package(
 
     build_sbf_args.push("--arch");
     build_sbf_args.push(config.arch);
+
+    build_sbf_args.push("--toolchain");
+    build_sbf_args.push(config.toolchain);
 
     if let Some(tools_version) = config.platform_tools_version.as_ref() {
         build_sbf_args.push("--tools-version");
@@ -337,6 +343,15 @@ fn main() {
                 .help("Number of parallel jobs, defaults to # of CPUs"),
         )
         .arg(
+            Arg::new("toolchain")
+                .long("toolchain")
+                .value_name("TOOLCHAIN")
+                .takes_value(true)
+                .possible_values(Toolchain::NAMES)
+                .default_value(Toolchain::PLATFORM_TOOLS)
+                .help("Passed through to cargo-build-sbf. Compiler toolchain to build with"),
+        )
+        .arg(
             Arg::new("arch")
                 .long("arch")
                 .possible_values(["v0", "v1", "v2", "v3"])
@@ -375,7 +390,8 @@ fn main() {
                 .takes_value(true)
                 .validator(is_version_string)
                 .help(
-                    "platform-tools version to use or to install, a version string, e.g. \"v1.32\"",
+                    "platform-tools version to use or to install, a version string, e.g. \
+                     \"v1.32\". Not supported with `--toolchain blueshift`.",
                 ),
         )
         .get_matches_from(args);
@@ -387,6 +403,7 @@ fn main() {
         );
     }
     let mut config = Config {
+        toolchain: matches.value_of("toolchain").unwrap(),
         sbf_out_dir: matches.value_of_t("sbf_out_dir").ok(),
         extra_cargo_test_args: matches
             .values_of_t("extra_cargo_test_args")

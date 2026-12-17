@@ -1,0 +1,15 @@
+[package]
+name = "blueshift-noop"
+version = "0.1.0"
+description = "Solana SBF test program for the Blueshift toolchain"
+authors = ["Anza Maintainers <maintainers@anza.xyz>"]
+repository = "https://github.com/anza-xyz/cargo-build-sbf"
+license = "Apache-2.0"
+homepage = "https://anza.xyz"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]

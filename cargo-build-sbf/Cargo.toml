@@ -21,6 +21,7 @@ path = "src/bin/test_sbf.rs"
 agave-logger = { workspace = true }
 bzip2 = { workspace = true }
 cargo_metadata = { workspace = true }
+cargo-build-sbpf = { git = "https://github.com/blueshift-gg/cargo-build-sbpf", rev = "779036138ec4c0ca8eb6dff6053ac9adab86b774" }
 clap = { version = "3.1.5", default-features = false, features = [
     "cargo",
     "env",
