@@ -556,13 +556,15 @@ fn main() {
                 .help(
                     "Set the SBF stack frame size in bytes (default: 4096). Requires a \
                      platform-tools version that supports the -sbf-stack-size LLVM option. Not \
-                     supported with `--toolchain blueshift`.",
+                     supported with `--toolchain blueshift`, which always uses 4096.",
                 ),
         )
         .arg(Arg::new("lto").long("lto").action(ArgAction::SetTrue).help(
             "Enable Link-Time Optimization (LTO) for all crates being built. This option may \
              decrease program size and CU consumption. The default option is LTO disabled, as one \
-             may get mixed results with it. Not supported with `--toolchain blueshift`.",
+             may get mixed results with it. Not supported with `--toolchain blueshift`: to enable \
+             LTO with it, pass `-- --config 'profile.release.lto=\"fat\"'`, or set `lto = \
+             \"fat\"` under `[profile.release]` in Cargo.toml.",
         ))
         .arg(
             Arg::new("patch_binaries_for_nix")
