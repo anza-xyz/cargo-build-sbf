@@ -105,7 +105,8 @@ These options are supported:
   size attributes rustc emits.
 
 Programs go to the same deploy directory as with platform-tools, with a
-keypair, stripped with the `llvm-objcopy` from nightly's `llvm-tools`.
+keypair. Release builds are published as linked, while debug builds are
+stripped with nightly's `llvm-objcopy`, as for platform-tools.
 
 ## SBFPv3 migration
 

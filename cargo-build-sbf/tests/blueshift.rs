@@ -111,6 +111,12 @@ fn test_blueshift_build() {
 
     let deploy = crate_dir().join("target").join("deploy");
     let program = deploy.join(format!("{PROGRAM}.so"));
+    let linked = crate_dir()
+        .join("target")
+        .join("bpfel-unknown-none")
+        .join("release")
+        .join(format!("lib{PROGRAM}.so"));
+    assert_eq!(fs::read(&program).unwrap(), fs::read(linked).unwrap());
     assert_eq!(sbpf_version(&program), SBPFVersion::V3);
     assert!(!has_debug_info(&program));
     assert!(deploy.join(format!("{PROGRAM}-keypair.json")).is_file());

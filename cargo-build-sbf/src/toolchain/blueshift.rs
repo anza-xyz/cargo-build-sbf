@@ -138,9 +138,26 @@ impl NightlyTools {
             .is_file()
     }
 
-    fn installed(&self) -> bool {
-        self.rust_src.is_file() && self.has_llvm_objcopy()
+    fn has_rust_src(&self) -> bool {
+        self.rust_src.is_file()
     }
+
+    fn installed(&self) -> bool {
+        self.has_rust_src() && self.has_llvm_objcopy()
+    }
+}
+
+fn llvm_bin() -> PathBuf {
+    NightlyTools::find()
+        .filter(NightlyTools::has_llvm_objcopy)
+        .map(|tools| tools.llvm_bin)
+        .unwrap_or_else(|| {
+            error!(
+                "Nightly's llvm-tools component is not installed. Run `cargo build-sbf \
+                 --toolchain blueshift --install-only` to install it."
+            );
+            exit(1);
+        })
 }
 
 fn cargo_args(config: &Config) -> Vec<OsString> {
@@ -192,9 +209,12 @@ pub fn build(config: &Config, root_dir: &Path, target_directory: &Path, programs
     options.verbose = config.verbose;
     options.cargo_args = cargo_args(config);
 
+    let uses_llvm_tools = config.debug || config.dump;
     if config.force_tools_install
         || (!config.skip_tools_install
-            && !NightlyTools::find().is_some_and(|tools| tools.installed()))
+            && !NightlyTools::find().is_some_and(|tools| {
+                tools.has_rust_src() && (!uses_llvm_tools || tools.has_llvm_objcopy())
+            }))
     {
         install_tools();
     }
@@ -218,16 +238,6 @@ pub fn build(config: &Config, root_dir: &Path, target_directory: &Path, programs
         exit(1);
     });
 
-    let llvm_bin = NightlyTools::find()
-        .filter(NightlyTools::has_llvm_objcopy)
-        .map(|tools| tools.llvm_bin)
-        .unwrap_or_else(|| {
-            error!(
-                "llvm-objcopy, from nightly's llvm-tools component, is not installed. Run `cargo \
-                 build-sbf --toolchain blueshift --install-only` to install it."
-            );
-            exit(1);
-        });
     let sbf_out_dir = config
         .sbf_out_dir
         .clone()
@@ -241,14 +251,15 @@ pub fn build(config: &Config, root_dir: &Path, target_directory: &Path, programs
         warn!("Note: --dump is only available for crates with a cdylib target");
     }
     for program in published {
-        post_process(config, &sbf_out_dir, program, &llvm_bin);
+        post_process(config, &sbf_out_dir, program);
     }
 }
 
-/// Places a linked program and its keypair in the deploy directory, the same
-/// way as for platform-tools: stripped with `llvm-objcopy` from `llvm_bin`,
-/// and for a debug build also as linked, in `debug/<program>.so.debug`.
-fn post_process(config: &Config, sbf_out_dir: &Path, program: &ProgramArtifact, llvm_bin: &Path) {
+/// Places a linked program and its keypair in the deploy directory.
+///
+/// Release builds are published as linked, while debug builds are stripped with
+/// nightly's `llvm-objcopy`, as for platform-tools.
+fn post_process(config: &Config, sbf_out_dir: &Path, program: &ProgramArtifact) {
     let sbf_out_dir = sbf_out_dir.to_path_buf();
     let sbf_debug_dir = sbf_out_dir.join("debug");
     create_folders(config, &sbf_out_dir, &sbf_debug_dir);
@@ -266,7 +277,7 @@ fn post_process(config: &Config, sbf_out_dir: &Path, program: &ProgramArtifact, 
             &deploy_keypair,
             &debug_keypair,
             &program.name,
-            llvm_bin,
+            &llvm_bin(),
         )
     } else {
         generate_release_objects(
@@ -276,10 +287,11 @@ fn post_process(config: &Config, sbf_out_dir: &Path, program: &ProgramArtifact, 
             &deploy_keypair,
             &debug_keypair,
             &program.name,
-            llvm_bin,
+            None,
         )
     };
     if config.dump {
+        let llvm_bin = llvm_bin();
         dump_program(
             config,
             &llvm_bin.join("llvm-readobj"),

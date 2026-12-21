@@ -164,12 +164,15 @@ pub(crate) fn generate_release_objects(
     deploy_keypair: &PathBuf,
     debug_keypair: &Path,
     program_name: &str,
-    llvm_bin: &Path,
+    llvm_bin: Option<&Path>,
 ) -> PathBuf {
     let program_so = sbf_out_dir.join(format!("{program_name}.so"));
 
     if file_older_or_missing(program_unstripped_so, &program_so, config.arch) {
-        strip_object(config, program_unstripped_so, &program_so, llvm_bin);
+        match llvm_bin {
+            Some(llvm_bin) => strip_object(config, program_unstripped_so, &program_so, llvm_bin),
+            None => copy_file(program_unstripped_so, &program_so),
+        }
     }
 
     if !deploy_keypair.exists() {
@@ -240,7 +243,7 @@ pub fn post_process(
                 &deploy_keypair,
                 &debug_keypair,
                 &program_name,
-                &llvm_bin,
+                Some(&llvm_bin),
             )
         };
 
