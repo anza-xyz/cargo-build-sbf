@@ -11,7 +11,7 @@ use {
         utils::{is_version_string, solana_cli::warn_if_installed_with_solana_cli, spawn},
     },
     cargo_metadata::camino::Utf8PathBuf,
-    clap::{Arg, crate_description, crate_name, crate_version},
+    clap::{Arg, ArgAction, crate_description, crate_name, crate_version},
     log::*,
     std::{
         borrow::Cow,
@@ -297,13 +297,17 @@ fn main() {
     );
     let matches = clap::Command::new(crate_name!())
         .about(crate_description!())
-        .version(version.as_str())
+        .version(version)
+        // Keep the clap 3 help layout: a `name version` header and options sorted alphabetically.
+        .help_template(
+            "{name} {version}\n{about-with-newline}\n{usage-heading} {usage}\n\n{all-args}",
+        )
+        .next_display_order(None)
         .arg(
             Arg::new("sbf_out_dir")
                 .env("SBF_OUT_PATH")
                 .long("sbf-out-dir")
                 .value_name("DIRECTORY")
-                .takes_value(true)
                 .help("Place final SBF build artifacts in this directory"),
         )
         .arg(
@@ -311,52 +315,61 @@ fn main() {
                 .env("SBF_SDK_PATH")
                 .long("sbf-sdk")
                 .value_name("PATH")
-                .takes_value(true)
                 .help("UNUSED: Path to the Solana SBF SDK."),
         )
         .arg(
             Arg::new("cargo_args")
                 .help("Arguments passed directly to `cargo build`")
-                .multiple_occurrences(true)
-                .multiple_values(true)
+                .num_args(1..)
+                .action(ArgAction::Append)
                 .last(true),
         )
         .arg(
             Arg::new("remap_cwd")
                 .long("disable-remap-cwd")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Disable remap of cwd prefix and preserve full path strings in binaries"),
         )
-        .arg(Arg::new("debug").long("debug").takes_value(false).help(
-            "Create debug objects at \
-             `target/deploy/debug`.\n`target/deploy/debug/program.so.debug` contains all debug \
-             information available.\n`target/deploy/debug/program.so` is a stripped version for \
-             execution in the VM.\nThese objects are not optimized for mainnet-beta deployment.",
-        ))
-        .arg(Arg::new("dump").long("dump").takes_value(false).help(
-            "Dump ELF information to a text file on success. Requires `rustfilt` to demangle Rust \
-             symbols.",
-        ))
+        .arg(
+            Arg::new("debug")
+                .long("debug")
+                .action(ArgAction::SetTrue)
+                .help(
+                    "Create debug objects at \
+                     `target/deploy/debug`.\n`target/deploy/debug/program.so.debug` contains all \
+                     debug information available.\n`target/deploy/debug/program.so` is a stripped \
+                     version for execution in the VM.\nThese objects are not optimized for \
+                     mainnet-beta deployment.",
+                ),
+        )
+        .arg(
+            Arg::new("dump")
+                .long("dump")
+                .action(ArgAction::SetTrue)
+                .help(
+                    "Dump ELF information to a text file on success. Requires `rustfilt` to \
+                     demangle Rust symbols.",
+                ),
+        )
         .arg(
             Arg::new("features")
                 .long("features")
                 .value_name("FEATURES")
-                .takes_value(true)
-                .multiple_occurrences(true)
-                .multiple_values(true)
+                .num_args(1..)
+                .action(ArgAction::Append)
                 .help("Space-separated list of features to activate"),
         )
         .arg(
             Arg::new("force_tools_install")
                 .long("force-tools-install")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .conflicts_with("skip_tools_install")
                 .help("Download and install platform-tools even when existing tools are located"),
         )
         .arg(
             Arg::new("install_only")
                 .long("install-only")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .conflicts_with("skip_tools_install")
                 .help(
                     "Download and install platform-tools, without building a program. May be used \
@@ -367,7 +380,7 @@ fn main() {
         .arg(
             Arg::new("skip_tools_install")
                 .long("skip-tools-install")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .conflicts_with("force_tools_install")
                 .help(
                     "Skip downloading and installing platform-tools, assuming they are properly \
@@ -377,7 +390,7 @@ fn main() {
         .arg(
             Arg::new("no_rustup_override")
                 .long("no-rustup-override")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .conflicts_with("force_tools_install")
                 .help(
                     "Do not use rustup to manage the toolchain. By default, cargo-build-sbf \
@@ -388,34 +401,32 @@ fn main() {
         .arg(
             Arg::new("generate_child_script_on_failure")
                 .long("generate-child-script-on-failure")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Generate a shell script to rerun a failed subcommand"),
         )
         .arg(
             Arg::new("manifest_path")
                 .long("manifest-path")
                 .value_name("PATH")
-                .takes_value(true)
                 .help("Path to Cargo.toml"),
         )
         .arg(
             Arg::new("no_default_features")
                 .long("no-default-features")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Do not activate the `default` feature"),
         )
         .arg(
             Arg::new("offline")
                 .long("offline")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Run without accessing the network"),
         )
         .arg(
             Arg::new("tools_version")
                 .long("tools-version")
                 .value_name("STRING")
-                .takes_value(true)
-                .validator(is_version_string)
+                .value_parser(|val: &str| is_version_string(val).map(|()| val.to_string()))
                 .help(
                     "platform-tools version to use or to install, a version string, e.g. \"v1.32\"",
                 ),
@@ -424,20 +435,20 @@ fn main() {
             Arg::new("verbose")
                 .short('v')
                 .long("verbose")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Use verbose output"),
         )
         .arg(
             Arg::new("quiet")
                 .short('q')
                 .long("quiet")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Do not print cargo log messages"),
         )
         .arg(
             Arg::new("workspace")
                 .long("workspace")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .alias("all")
                 .help("Build all Solana packages in the workspace"),
         )
@@ -445,22 +456,25 @@ fn main() {
             Arg::new("jobs")
                 .short('j')
                 .long("jobs")
-                .takes_value(true)
                 .value_name("N")
-                .validator(|val| val.parse::<usize>().map_err(|e| e.to_string()))
+                .value_parser(|val: &str| {
+                    val.parse::<usize>()
+                        .map(|_| val.to_string())
+                        .map_err(|e| e.to_string())
+                })
                 .help("Number of parallel jobs, defaults to # of CPUs"),
         )
         .arg(
             Arg::new("arch")
                 .long("arch")
-                .possible_values(["v0", "v1", "v2", "v3", "v4"])
+                .value_parser(["v0", "v1", "v2", "v3", "v4"])
                 .default_value("v3")
                 .help("Build for the given target architecture"),
         )
         .arg(
             Arg::new("optimize_size")
                 .long("optimize-size")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help(
                     "Optimize program for size. This option may reduce program size, potentially \
                      increasing CU consumption.",
@@ -470,14 +484,13 @@ fn main() {
             Arg::new("sbf_stack_size")
                 .long("sbf-stack-size")
                 .value_name("BYTES")
-                .takes_value(true)
-                .validator(|val| val.parse::<u32>().map_err(|e| e.to_string()))
+                .value_parser(clap::value_parser!(u32))
                 .help(
                     "Set the SBF stack frame size in bytes (default: 4096). Requires a \
                      platform-tools version that supports the -sbf-stack-size LLVM option.",
                 ),
         )
-        .arg(Arg::new("lto").long("lto").takes_value(false).help(
+        .arg(Arg::new("lto").long("lto").action(ArgAction::SetTrue).help(
             "Enable Link-Time Optimization (LTO) for all crates being built. This option may \
              decrease program size and CU consumption. The default option is LTO disabled, as one \
              may get mixed results with it.",
@@ -485,28 +498,33 @@ fn main() {
         .arg(
             Arg::new("patch_binaries_for_nix")
                 .long("patch-binaries-for-nix")
-                .takes_value(true)
+                .num_args(0..=1)
                 .default_missing_value("true")
-                .possible_values(["true", "false"])
+                .value_parser(["true", "false"])
                 .help("Patch the downloaded toolchain binaries to work on nix systems"),
         )
-        .arg(Arg::new("abi_v2").long("abi-v2").takes_value(false).help(
-            "Compile program for ABIv2. This is still an experimental features and only works \
-             with `--arch v3`",
-        ))
+        .arg(
+            Arg::new("abi_v2")
+                .long("abi-v2")
+                .action(ArgAction::SetTrue)
+                .help(
+                    "Compile program for ABIv2. This is still an experimental features and only \
+                     works with `--arch v3`",
+                ),
+        )
         .get_matches_from(args);
 
-    if matches.is_present("sbf_sdk") {
+    if matches.contains_id("sbf_sdk") {
         println!(
             "--sbf-sdk ignored, argument has been deprecated and will be removed in a future \
              release."
         );
     }
-    let sbf_out_dir: Option<PathBuf> = matches.value_of_t("sbf_out_dir").ok();
+    let sbf_out_dir: Option<PathBuf> = matches.get_one::<String>("sbf_out_dir").map(PathBuf::from);
 
     let mut cargo_args = matches
-        .values_of("cargo_args")
-        .map(|vals| vals.collect::<Vec<_>>())
+        .get_many::<String>("cargo_args")
+        .map(|vals| vals.map(String::as_str).collect::<Vec<_>>())
         .unwrap_or_default();
 
     // Cargo accepts both `--target-dir <DIR>` and `--target-dir=<DIR>`.
@@ -561,30 +579,38 @@ fn main() {
                     .join(sbf_out_dir)
             }
         }),
-        platform_tools_version: matches.value_of("tools_version"),
-        dump: matches.is_present("dump"),
-        features: matches.values_of_t("features").ok().unwrap_or_default(),
-        force_tools_install: matches.is_present("force_tools_install"),
-        skip_tools_install: matches.is_present("skip_tools_install"),
-        no_rustup_override: matches.is_present("no_rustup_override"),
-        generate_child_script_on_failure: matches.is_present("generate_child_script_on_failure"),
-        no_default_features: matches.is_present("no_default_features"),
-        remap_cwd: !matches.is_present("remap_cwd"),
-        debug: matches.is_present("debug"),
-        offline: matches.is_present("offline"),
-        verbose: matches.is_present("verbose"),
-        quiet: matches.is_present("quiet"),
-        workspace: matches.is_present("workspace"),
-        jobs: matches.value_of_t("jobs").ok(),
-        arch: matches.value_of("arch").unwrap(),
-        optimize_size: matches.is_present("optimize_size"),
-        lto: matches.is_present("lto"),
-        install_only: matches.is_present("install_only"),
-        sbf_stack_size: matches.value_of_t("sbf_stack_size").ok(),
+        platform_tools_version: matches
+            .get_one::<String>("tools_version")
+            .map(String::as_str),
+        dump: matches.get_flag("dump"),
+        features: matches
+            .get_many::<String>("features")
+            .map(|vals| vals.cloned().collect())
+            .unwrap_or_default(),
+        force_tools_install: matches.get_flag("force_tools_install"),
+        skip_tools_install: matches.get_flag("skip_tools_install"),
+        no_rustup_override: matches.get_flag("no_rustup_override"),
+        generate_child_script_on_failure: matches.get_flag("generate_child_script_on_failure"),
+        no_default_features: matches.get_flag("no_default_features"),
+        remap_cwd: !matches.get_flag("remap_cwd"),
+        debug: matches.get_flag("debug"),
+        offline: matches.get_flag("offline"),
+        verbose: matches.get_flag("verbose"),
+        quiet: matches.get_flag("quiet"),
+        workspace: matches.get_flag("workspace"),
+        jobs: matches.get_one::<String>("jobs").cloned(),
+        arch: matches
+            .get_one::<String>("arch")
+            .map(String::as_str)
+            .unwrap(),
+        optimize_size: matches.get_flag("optimize_size"),
+        lto: matches.get_flag("lto"),
+        install_only: matches.get_flag("install_only"),
+        sbf_stack_size: matches.get_one::<u32>("sbf_stack_size").copied(),
         patch_binaries_for_nix: matches
-            .is_present("patch_binaries_for_nix")
-            .then(|| matches.value_of_t("patch_binaries_for_nix").unwrap()),
-        use_abi_v2: matches.is_present("abi_v2"),
+            .get_one::<String>("patch_binaries_for_nix")
+            .map(|val| val.parse::<bool>().unwrap()),
+        use_abi_v2: matches.get_flag("abi_v2"),
     };
 
     if config.use_abi_v2 && config.arch != "v3" {
@@ -592,7 +618,9 @@ fn main() {
         exit(1);
     }
 
-    let manifest_path: Option<PathBuf> = matches.value_of_t("manifest_path").ok();
+    let manifest_path: Option<PathBuf> = matches
+        .get_one::<String>("manifest_path")
+        .map(PathBuf::from);
     if config.verbose {
         debug!("{config:?}");
         debug!("manifest_path: {manifest_path:?}");
