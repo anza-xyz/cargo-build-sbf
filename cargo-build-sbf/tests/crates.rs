@@ -361,6 +361,24 @@ fn test_workspace_metadata_tools_version() {
 
 #[test]
 #[serial]
+fn test_invalid_metadata_tools_version() {
+    let cwd = env::current_dir().expect("Unable to get current working directory");
+    let toml = cwd
+        .join("tests")
+        .join("crates")
+        .join("invalid-metadata")
+        .join("Cargo.toml");
+    cargo_bin_cmd!("cargo-build-sbf")
+        .arg("--manifest-path")
+        .arg(toml)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("Invalid tools-version v1.5x"))
+        .stderr(predicate::str::contains("panicked").not());
+}
+
+#[test]
+#[serial]
 fn test_base_rust_version() {
     // A non-default tools version names its toolchain from this. It used to
     // look for `rustc` instead of `rustc.exe` on Windows and return "".
