@@ -84,7 +84,7 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 }
 ```
 
-It supports `--arch v0` and `--arch v3`. Options specific to platform-tools,
+It builds only for `--arch v3`. Options specific to platform-tools,
 `--tools-version`, `--no-rustup-override`, `--patch-binaries-for-nix`,
 `--dump`, `--lto`, `--optimize-size`, `--sbf-stack-size`, `--abi-v2` and
 `--generate-child-script-on-failure`, are rejected. Programs go to the same

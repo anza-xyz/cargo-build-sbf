@@ -13,8 +13,6 @@ use {
     log::{error, info},
     std::{
         ffi::OsString,
-        fs,
-        ops::Range,
         path::{Path, PathBuf},
         process::{Command, exit},
     },
@@ -53,11 +51,7 @@ fn unsupported_options(config: &Config) -> Vec<&'static str> {
 }
 
 fn sbpf_arch(arch: &str) -> Option<SbpfArch> {
-    match arch {
-        "v0" => Some(SbpfArch::V0),
-        "v3" => Some(SbpfArch::V3),
-        _ => None,
-    }
+    (arch == "v3").then_some(SbpfArch::V3)
 }
 
 /// Exit with an error if `config` asks for something a Blueshift build
@@ -73,7 +67,7 @@ pub fn validate_config(config: &Config) {
     }
     if sbpf_arch(config.arch).is_none() {
         error!(
-            "--arch {} is not supported with --toolchain blueshift, which builds for v0 and v3",
+            "--arch {} is not supported with --toolchain blueshift. Only v3 is supported.",
             config.arch
         );
         exit(1);
@@ -280,49 +274,13 @@ fn post_process(config: &Config, sbf_out_dir: &Path, program: &ProgramArtifact, 
             llvm_bin,
         )
     };
-    if config.arch == "v0" {
-        restore_program_header_fields(&program.elf_path, &program_so);
-    }
-
-    if config.arch == "v3" {
-        verify_program(&program.elf_path);
-    }
+    verify_program(&program.elf_path);
     if !config.debug {
         info!("To deploy this program:");
         info!("  $ solana program deploy {}", program_so.display());
         info!("The program address will default to this keypair (override with --program-id):");
         info!("  {}", deploy_keypair.display());
     }
-}
-
-// `sbpf-linker` gives a v0 program no program headers, but still fills in
-// their offset and entry size in the ELF header.
-fn restore_program_header_fields(linked: &Path, stripped: &Path) {
-    const E_PHOFF: Range<usize> = 32..40;
-    const E_PHENTSIZE: Range<usize> = 54..56;
-    const E_PHNUM: Range<usize> = 56..58;
-
-    let read = |path: &Path| {
-        fs::read(path).unwrap_or_else(|err| {
-            error!("Unable to read {}: {err}", path.display());
-            exit(1);
-        })
-    };
-    let linked = read(linked);
-    let mut header = read(stripped);
-    if header.len() < E_PHNUM.end
-        || linked.len() < E_PHNUM.end
-        || header[E_PHNUM] != [0, 0]
-        || header[E_PHOFF] == linked[E_PHOFF]
-    {
-        return;
-    }
-    header[E_PHOFF].copy_from_slice(&linked[E_PHOFF]);
-    header[E_PHENTSIZE].copy_from_slice(&linked[E_PHENTSIZE]);
-    fs::write(stripped, header).unwrap_or_else(|err| {
-        error!("Unable to write {}: {err}", stripped.display());
-        exit(1);
-    });
 }
 
 #[cfg(test)]
@@ -351,10 +309,9 @@ mod tests {
     }
 
     #[test]
-    fn only_v0_and_v3_are_supported() {
-        assert_eq!(sbpf_arch("v0"), Some(SbpfArch::V0));
+    fn only_v3_supported() {
         assert_eq!(sbpf_arch("v3"), Some(SbpfArch::V3));
-        for arch in ["v1", "v2", "v4"] {
+        for arch in ["v0", "v1", "v2", "v4"] {
             assert_eq!(sbpf_arch(arch), None);
         }
     }

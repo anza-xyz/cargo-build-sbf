@@ -536,7 +536,7 @@ fn main() {
                 .default_value("v3")
                 .help(
                     "Build for the given target architecture. `--toolchain blueshift` supports \
-                     only v0 and v3.",
+                     only v3.",
                 ),
         )
         .arg(

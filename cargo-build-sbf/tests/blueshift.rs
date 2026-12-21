@@ -102,14 +102,16 @@ fn assert_no_platform_tools(platform_tools_dir: &Path) {
     );
 }
 
-fn assert_builds_for(arch: &str, version: SBPFVersion) {
+#[test]
+#[serial]
+fn test_blueshift_build() {
     let platform_tools_dir = platform_tools_dir();
-    let output = build(&platform_tools_dir, &["--arch", arch]);
+    let output = build(&platform_tools_dir, &["--arch", "v3"]);
     assert!(output.status.success());
 
     let deploy = crate_dir().join("target").join("deploy");
     let program = deploy.join(format!("{PROGRAM}.so"));
-    assert_eq!(sbpf_version(&program), version);
+    assert_eq!(sbpf_version(&program), SBPFVersion::V3);
     assert!(!has_debug_info(&program));
     assert!(deploy.join(format!("{PROGRAM}-keypair.json")).is_file());
     assert_no_platform_tools(&platform_tools_dir);
@@ -118,45 +120,23 @@ fn assert_builds_for(arch: &str, version: SBPFVersion) {
 
 #[test]
 #[serial]
-fn test_blueshift_build_v0() {
-    assert_builds_for("v0", SBPFVersion::V0);
-}
-
-#[test]
-#[serial]
-fn test_blueshift_build_v3() {
-    assert_builds_for("v3", SBPFVersion::V3);
-}
-
-fn assert_debug_builds_for(arch: &str, version: SBPFVersion) {
+fn test_blueshift_debug_build() {
     let platform_tools_dir = platform_tools_dir();
-    let output = build(&platform_tools_dir, &["--debug", "--arch", arch]);
+    let output = build(&platform_tools_dir, &["--debug"]);
     assert!(output.status.success());
 
     let deploy = crate_dir().join("target").join("deploy");
     let debug = deploy.join("debug");
     let stripped = debug.join(format!("{PROGRAM}.so"));
     let unstripped = debug.join(format!("{PROGRAM}.so.debug"));
-    assert_eq!(sbpf_version(&stripped), version);
-    assert_eq!(sbpf_version(&unstripped), version);
+    assert_eq!(sbpf_version(&stripped), SBPFVersion::V3);
+    assert_eq!(sbpf_version(&unstripped), SBPFVersion::V3);
     assert!(!has_debug_info(&stripped));
     assert!(has_debug_info(&unstripped));
     assert!(debug.join(format!("{PROGRAM}-keypair.json")).is_file());
     assert!(!deploy.join(format!("{PROGRAM}.so")).exists());
     assert_no_platform_tools(&platform_tools_dir);
     clean_target();
-}
-
-#[test]
-#[serial]
-fn test_blueshift_debug_build_v0() {
-    assert_debug_builds_for("v0", SBPFVersion::V0);
-}
-
-#[test]
-#[serial]
-fn test_blueshift_debug_build_v3() {
-    assert_debug_builds_for("v3", SBPFVersion::V3);
 }
 
 #[test]
@@ -186,8 +166,8 @@ fn test_blueshift_rejects_platform_tools_options() {
             "--tools-version, --lto not supported with --toolchain blueshift",
         ),
         (
-            &["--arch", "v4"][..],
-            "--arch v4 is not supported with --toolchain blueshift",
+            &["--arch", "v0"][..],
+            "--arch v0 is not supported with --toolchain blueshift. Only v3 is supported.",
         ),
     ] {
         cargo_bin_cmd!("cargo-build-sbf")
