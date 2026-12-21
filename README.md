@@ -84,12 +84,28 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 }
 ```
 
-It builds only for `--arch v3`. Options specific to platform-tools,
-`--tools-version`, `--no-rustup-override`, `--patch-binaries-for-nix`,
-`--dump`, `--lto`, `--optimize-size`, `--sbf-stack-size`, `--abi-v2` and
-`--generate-child-script-on-failure`, are rejected. Programs go to the same
-deploy directory as with platform-tools, with a keypair, stripped with the
-`llvm-objcopy` from nightly's `llvm-tools`.
+It builds only for `--arch v3`.
+
+These options, specific to platform-tools, are rejected:
+
+* `--tools-version`
+* `--no-rustup-override`
+* `--patch-binaries-for-nix`
+* `--lto`
+* `--sbf-stack-size`
+* `--abi-v2`
+* `--generate-child-script-on-failure`
+
+These options are supported:
+
+* `--dump` writes the same ELF dump as with platform-tools, which requires
+  `rustfilt`.
+* `--optimize-size` builds with `opt-level=s`. LLVM 23 has no separate size
+  pipeline, so the linker optimizes with the default pipeline, guided by the
+  size attributes rustc emits.
+
+Programs go to the same deploy directory as with platform-tools, with a
+keypair, stripped with the `llvm-objcopy` from nightly's `llvm-tools`.
 
 ## SBFPv3 migration
 

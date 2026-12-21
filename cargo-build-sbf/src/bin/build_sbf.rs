@@ -404,7 +404,7 @@ fn main() {
                 .action(ArgAction::SetTrue)
                 .help(
                     "Dump ELF information to a text file on success. Requires `rustfilt` to \
-                     demangle Rust symbols. Not supported with `--toolchain blueshift`.",
+                     demangle Rust symbols.",
                 ),
         )
         .arg(
@@ -545,7 +545,7 @@ fn main() {
                 .action(ArgAction::SetTrue)
                 .help(
                     "Optimize program for size. This option may reduce program size, potentially \
-                     increasing CU consumption. Not supported with `--toolchain blueshift`.",
+                     increasing CU consumption.",
                 ),
         )
         .arg(

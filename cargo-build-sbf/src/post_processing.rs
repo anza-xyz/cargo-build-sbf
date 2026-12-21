@@ -245,53 +245,13 @@ pub fn post_process(
         };
 
         if config.dump {
-            let mangled_name = format!("{}.mangled", program_dump.display());
-            {
-                let mangled =
-                    File::create(mangled_name.clone()).expect("failed to open mangled file");
-                let mut mangled_out = BufWriter::new(mangled);
-                let mut output = spawn(
-                    &llvm_bin.join("llvm-readelf"),
-                    ["-aW".as_ref(), program_unstripped_so.as_os_str()],
-                    config.generate_child_script_on_failure,
-                );
-                output.retain(|c| c != ':');
-                write!(mangled_out, "{output}").expect("write readelf output to mangled file");
-                if config.verbose {
-                    debug!("{output}");
-                }
-
-                let mut output = spawn(
-                    &llvm_bin.join("llvm-objdump"),
-                    [
-                        "--print-imm-hex".as_ref(),
-                        "--source".as_ref(),
-                        "--disassemble".as_ref(),
-                        program_unstripped_so.as_os_str(),
-                    ],
-                    config.generate_child_script_on_failure,
-                );
-                output.retain(|c| c != ':');
-                write!(mangled_out, "{output}").expect("write objdump output to mangled file");
-                if config.verbose {
-                    debug!("{output}");
-                }
-            }
-
-            {
-                let dump = File::create(&program_dump).expect("failed to open dump file");
-                let mut dump_out = BufWriter::new(dump);
-                let output = spawn(
-                    Path::new("rustfilt"),
-                    ["--input", mangled_name.as_str()],
-                    config.generate_child_script_on_failure,
-                );
-                write!(dump_out, "{output}").expect("write output of rustfilt");
-                std::fs::remove_file(mangled_name).expect("mangled file to be removed");
-                info!("Wrote {}", program_dump.display());
-            }
-
-            postprocess_dump(&program_dump);
+            dump_program(
+                config,
+                &llvm_bin.join("llvm-readelf"),
+                &llvm_bin.join("llvm-objdump"),
+                &program_unstripped_so,
+                &program_dump,
+            );
         }
 
         if config.arch != "v3" && config.arch != "v4" {
@@ -411,6 +371,65 @@ fn check_undefined_symbols(config: &Config, platform_tools_dir: &Path, program: 
         );
         warn!("         Calling them will trigger a run-time error.");
     }
+}
+
+pub fn dump_program(
+    config: &Config,
+    readelf: &Path,
+    objdump: &Path,
+    program: &Path,
+    program_dump: &Path,
+) {
+    let mangled_name = format!("{}.mangled", program_dump.display());
+    {
+        let mangled = File::create(mangled_name.clone()).expect("failed to open mangled file");
+        let mut mangled_out = BufWriter::new(mangled);
+        let mut output = spawn(
+            readelf,
+            [
+                "--elf-output-style=GNU".as_ref(),
+                "-aW".as_ref(),
+                program.as_os_str(),
+            ],
+            config.generate_child_script_on_failure,
+        );
+        output.retain(|c| c != ':');
+        write!(mangled_out, "{output}").expect("write readelf output to mangled file");
+        if config.verbose {
+            debug!("{output}");
+        }
+
+        let mut output = spawn(
+            objdump,
+            [
+                "--print-imm-hex".as_ref(),
+                "--source".as_ref(),
+                "--disassemble".as_ref(),
+                program.as_os_str(),
+            ],
+            config.generate_child_script_on_failure,
+        );
+        output.retain(|c| c != ':');
+        write!(mangled_out, "{output}").expect("write objdump output to mangled file");
+        if config.verbose {
+            debug!("{output}");
+        }
+    }
+
+    {
+        let dump = File::create(program_dump).expect("failed to open dump file");
+        let mut dump_out = BufWriter::new(dump);
+        let output = spawn(
+            Path::new("rustfilt"),
+            ["--input", mangled_name.as_str()],
+            config.generate_child_script_on_failure,
+        );
+        write!(dump_out, "{output}").expect("write output of rustfilt");
+        std::fs::remove_file(mangled_name).expect("mangled file to be removed");
+        info!("Wrote {}", program_dump.display());
+    }
+
+    postprocess_dump(program_dump);
 }
 
 // Process dump file attributing call instructions with callee function names

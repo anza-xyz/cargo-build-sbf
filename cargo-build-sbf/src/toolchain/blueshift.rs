@@ -5,18 +5,21 @@ use {
     crate::{
         config::Config,
         post_processing::{
-            create_folders, generate_debug_objects, generate_release_objects, verify_program,
+            create_folders, dump_program, generate_debug_objects, generate_release_objects,
+            verify_program,
         },
         utils::spawn,
     },
     cargo_build_sbpf::{BuildError, BuildOptions, ProgramArtifact, SbpfArch},
-    log::{error, info},
+    log::{error, info, warn},
     std::{
         ffi::OsString,
         path::{Path, PathBuf},
         process::{Command, exit},
     },
 };
+
+const TARGET: &str = "bpfel-unknown-none";
 
 fn unsupported_options(config: &Config) -> Vec<&'static str> {
     let mut unsupported = vec![];
@@ -31,12 +34,6 @@ fn unsupported_options(config: &Config) -> Vec<&'static str> {
     }
     if config.generate_child_script_on_failure {
         unsupported.push("--generate-child-script-on-failure");
-    }
-    if config.dump {
-        unsupported.push("--dump");
-    }
-    if config.optimize_size {
-        unsupported.push("--optimize-size");
     }
     if config.lto {
         unsupported.push("--lto");
@@ -168,6 +165,10 @@ fn cargo_args(config: &Config) -> Vec<OsString> {
     if config.workspace {
         args.push("--workspace".into());
     }
+    if config.optimize_size {
+        args.push("--config".into());
+        args.push(format!(r#"target.{TARGET}.rustflags=["-C", "opt-level=s"]"#).into());
+    }
     args.extend(config.cargo_args.iter().map(OsString::from));
     args
 }
@@ -231,11 +232,15 @@ pub fn build(config: &Config, root_dir: &Path, target_directory: &Path, programs
         .sbf_out_dir
         .clone()
         .unwrap_or_else(|| target_directory.join("deploy"));
-    for program in output
+    let published: Vec<_> = output
         .programs
         .iter()
         .filter(|program| programs.contains(&program.manifest_path))
-    {
+        .collect();
+    if published.is_empty() && config.dump {
+        warn!("Note: --dump is only available for crates with a cdylib target");
+    }
+    for program in published {
         post_process(config, &sbf_out_dir, program, &llvm_bin);
     }
 }
@@ -274,6 +279,16 @@ fn post_process(config: &Config, sbf_out_dir: &Path, program: &ProgramArtifact, 
             llvm_bin,
         )
     };
+    if config.dump {
+        dump_program(
+            config,
+            &llvm_bin.join("llvm-readobj"),
+            &llvm_bin.join("llvm-objdump"),
+            &program.elf_path,
+            &sbf_out_dir.join(format!("{}-dump.txt", program.name)),
+        );
+    }
+
     verify_program(&program.elf_path);
     if !config.debug {
         info!("To deploy this program:");
@@ -324,6 +339,7 @@ mod tests {
             no_default_features: true,
             jobs: Some("4".into()),
             workspace: true,
+            optimize_size: true,
             ..Config::default()
         };
         assert_eq!(
@@ -337,6 +353,8 @@ mod tests {
                 "--jobs",
                 "4",
                 "--workspace",
+                "--config",
+                r#"target.bpfel-unknown-none.rustflags=["-C", "opt-level=s"]"#,
                 "-p",
                 "program",
             ]

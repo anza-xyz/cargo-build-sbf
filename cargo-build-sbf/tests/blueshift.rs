@@ -159,6 +159,42 @@ fn test_blueshift_sbf_out_dir() {
 }
 
 #[test]
+#[serial]
+fn test_blueshift_dump() {
+    // This test requires rustfilt.
+    assert_cmd::Command::new("cargo")
+        .args(["install", "rustfilt"])
+        .assert()
+        .success();
+    let output = build(&platform_tools_dir(), &["--dump"]);
+    assert!(output.status.success());
+
+    let dump = crate_dir()
+        .join("target")
+        .join("deploy")
+        .join(format!("{PROGRAM}-dump.txt"));
+    let dump = fs::read_to_string(dump).unwrap();
+    assert!(dump.contains("ELF Header"));
+    assert!(dump.contains("Disassembly of section"));
+    clean_target();
+}
+
+#[test]
+#[serial]
+fn test_blueshift_optimize_size() {
+    let output = build(&platform_tools_dir(), &["--optimize-size"]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("-C opt-level=s"));
+
+    let program = crate_dir()
+        .join("target")
+        .join("deploy")
+        .join(format!("{PROGRAM}.so"));
+    assert_eq!(sbpf_version(&program), SBPFVersion::V3);
+    clean_target();
+}
+
+#[test]
 fn test_blueshift_rejects_platform_tools_options() {
     for (args, message) in [
         (
