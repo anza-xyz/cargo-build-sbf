@@ -3,15 +3,19 @@ use {
         config::Config,
         post_processing::post_process,
         toolchain::{
-            DEFAULT_PLATFORM_TOOLS_VERSION, DEFAULT_RUST_VERSION, corrupted_toolchain,
-            generate_toolchain_name, install_and_link_tools, install_tools,
+            DEFAULT_PLATFORM_TOOLS_VERSION, DEFAULT_RUST_VERSION, Toolchain, blueshift,
+            corrupted_toolchain, generate_toolchain_name, install_and_link_tools, install_tools,
             make_platform_tools_path_for_version, rust_target_triple,
             validate_platform_tools_version,
         },
         utils::{is_version_string, solana_cli::warn_if_installed_with_solana_cli, spawn},
     },
-    cargo_metadata::camino::Utf8PathBuf,
-    clap::{Arg, ArgAction, crate_description, crate_name, crate_version},
+    cargo_metadata::camino::{Utf8Path, Utf8PathBuf},
+    clap::{
+        Arg, ArgAction,
+        builder::{PossibleValuesParser, TypedValueParser},
+        crate_description, crate_name, crate_version,
+    },
     log::*,
     std::{
         borrow::Cow,
@@ -22,24 +26,9 @@ use {
     },
 };
 
-fn prepare_environment(
-    config: &Config,
-    package: Option<&cargo_metadata::Package>,
-    metadata: &cargo_metadata::Metadata,
-) -> String {
-    let root_dir = if let Some(package) = package {
-        &package.manifest_path.parent().unwrap_or_else(|| {
-            error!("Unable to get directory of {}", package.manifest_path);
-            exit(1);
-        })
-    } else {
-        &&*metadata.workspace_root
-    };
-
-    env::set_current_dir(root_dir).unwrap_or_else(|err| {
-        error!("Unable to set current directory to {root_dir}: {err}");
-        exit(1);
-    });
+fn prepare_environment(config: &Config, metadata: &cargo_metadata::Metadata) -> String {
+    let (root_dir, package) = root_dir(config, metadata);
+    set_current_dir(root_dir);
 
     install_and_link_tools(config, package, metadata)
 }
@@ -210,7 +199,7 @@ fn generate_program_name(package: &cargo_metadata::Package) -> Option<String> {
     }
 }
 
-fn build_solana(config: Config, manifest_path: Option<PathBuf>) {
+fn load_metadata(config: &Config, manifest_path: Option<PathBuf>) -> cargo_metadata::Metadata {
     let mut metadata_command = cargo_metadata::MetadataCommand::new();
     if let Some(manifest_path) = manifest_path {
         metadata_command.manifest_path(manifest_path);
@@ -219,10 +208,64 @@ fn build_solana(config: Config, manifest_path: Option<PathBuf>) {
         metadata_command.other_options(vec!["--offline".to_string()]);
     }
 
-    let metadata = metadata_command.exec().unwrap_or_else(|err| {
+    metadata_command.exec().unwrap_or_else(|err| {
         error!("Failed to obtain package metadata: {err}");
         exit(1);
+    })
+}
+
+fn root_dir<'a>(
+    config: &Config,
+    metadata: &'a cargo_metadata::Metadata,
+) -> (&'a Utf8Path, Option<&'a cargo_metadata::Package>) {
+    match metadata.root_package() {
+        Some(package) if !config.workspace => (
+            package.manifest_path.parent().unwrap_or_else(|| {
+                error!("Unable to get directory of {}", package.manifest_path);
+                exit(1);
+            }),
+            Some(package),
+        ),
+        _ => (&metadata.workspace_root, None),
+    }
+}
+
+fn set_current_dir(dir: &Utf8Path) {
+    env::set_current_dir(dir).unwrap_or_else(|err| {
+        error!("Unable to set current directory to {dir}: {err}");
+        exit(1);
     });
+}
+
+fn build_with_blueshift(config: Config, manifest_path: Option<PathBuf>) {
+    let metadata = load_metadata(&config, manifest_path);
+    let target_dir = config
+        .target_directory
+        .clone()
+        .unwrap_or(metadata.target_directory.clone());
+    let (root_dir, root_package) = root_dir(&config, &metadata);
+    set_current_dir(root_dir);
+
+    // As with platform-tools, publish the root package's program, or every
+    // workspace member's.
+    let programs = match root_package {
+        Some(package) => vec![package.manifest_path.clone().into_std_path_buf()],
+        None => metadata
+            .workspace_packages()
+            .into_iter()
+            .map(|package| package.manifest_path.clone().into_std_path_buf())
+            .collect(),
+    };
+    blueshift::build(
+        &config,
+        root_dir.as_std_path(),
+        target_dir.as_std_path(),
+        &programs,
+    );
+}
+
+fn build_solana(config: Config, manifest_path: Option<PathBuf>) {
+    let metadata = load_metadata(&config, manifest_path);
 
     let target_dir = config
         .target_directory
@@ -233,8 +276,7 @@ fn build_solana(config: Config, manifest_path: Option<PathBuf>) {
         && !config.workspace
     {
         let program_name = generate_program_name(root_package);
-        let validated_toolchain_version =
-            prepare_environment(&config, Some(root_package), &metadata);
+        let validated_toolchain_version = prepare_environment(&config, &metadata);
         let platform_tools_dir = make_platform_tools_path_for_version(&validated_toolchain_version);
         invoke_cargo(&config, &platform_tools_dir, validated_toolchain_version);
         post_process(
@@ -246,7 +288,7 @@ fn build_solana(config: Config, manifest_path: Option<PathBuf>) {
         return;
     }
 
-    let validated_toolchain_version = prepare_environment(&config, None, &metadata);
+    let validated_toolchain_version = prepare_environment(&config, &metadata);
     let platform_tools_dir = make_platform_tools_path_for_version(&validated_toolchain_version);
     invoke_cargo(&config, &platform_tools_dir, validated_toolchain_version);
 
@@ -303,6 +345,20 @@ fn main() {
             "{name} {version}\n{about-with-newline}\n{usage-heading} {usage}\n\n{all-args}",
         )
         .next_display_order(None)
+        .arg(
+            Arg::new("toolchain")
+                .long("toolchain")
+                .value_name("TOOLCHAIN")
+                .value_parser(
+                    PossibleValuesParser::new(Toolchain::NAMES)
+                        .map(|name| name.parse::<Toolchain>().unwrap()),
+                )
+                .default_value(Toolchain::PLATFORM_TOOLS)
+                .help(
+                    "Compiler toolchain to build with: Anza's platform-tools, or Blueshift's \
+                     upstream toolchain (nightly Rust and sbpf-linker)",
+                ),
+        )
         .arg(
             Arg::new("sbf_out_dir")
                 .env("SBF_OUT_PATH")
@@ -364,7 +420,10 @@ fn main() {
                 .long("force-tools-install")
                 .action(ArgAction::SetTrue)
                 .conflicts_with("skip_tools_install")
-                .help("Download and install platform-tools even when existing tools are located"),
+                .help(
+                    "Download and install the toolchain even when existing tools are located. For \
+                     Blueshift, updates nightly Rust and sbpf-linker if they're out of date",
+                ),
         )
         .arg(
             Arg::new("install_only")
@@ -372,9 +431,10 @@ fn main() {
                 .action(ArgAction::SetTrue)
                 .conflicts_with("skip_tools_install")
                 .help(
-                    "Download and install platform-tools, without building a program. May be used \
+                    "Download and install the toolchain, without building a program. May be used \
                      together with `--force-tools-install` to override an existing installation. \
-                     To choose a specific version, use `--install-only --tools-version v1.51`",
+                     To choose a specific platform-tools version, use `--install-only \
+                     --tools-version v1.51`",
                 ),
         )
         .arg(
@@ -383,8 +443,8 @@ fn main() {
                 .action(ArgAction::SetTrue)
                 .conflicts_with("force_tools_install")
                 .help(
-                    "Skip downloading and installing platform-tools, assuming they are properly \
-                     mounted",
+                    "Skip downloading and installing the toolchain, assuming it is properly \
+                     installed",
                 ),
         )
         .arg(
@@ -395,14 +455,18 @@ fn main() {
                 .help(
                     "Do not use rustup to manage the toolchain. By default, cargo-build-sbf \
                      invokes rustup to find the Solana rustc using a `+solana` toolchain \
-                     override. This flag disables that behavior.",
+                     override. This flag disables that behavior. Not supported with `--toolchain \
+                     blueshift`.",
                 ),
         )
         .arg(
             Arg::new("generate_child_script_on_failure")
                 .long("generate-child-script-on-failure")
                 .action(ArgAction::SetTrue)
-                .help("Generate a shell script to rerun a failed subcommand"),
+                .help(
+                    "Generate a shell script to rerun a failed subcommand. Not supported with \
+                     `--toolchain blueshift`.",
+                ),
         )
         .arg(
             Arg::new("manifest_path")
@@ -428,7 +492,8 @@ fn main() {
                 .value_name("STRING")
                 .value_parser(|val: &str| is_version_string(val).map(|()| val.to_string()))
                 .help(
-                    "platform-tools version to use or to install, a version string, e.g. \"v1.32\"",
+                    "platform-tools version to use or to install, a version string, e.g. \
+                     \"v1.32\". Not supported with `--toolchain blueshift`.",
                 ),
         )
         .arg(
@@ -469,7 +534,10 @@ fn main() {
                 .long("arch")
                 .value_parser(["v0", "v1", "v2", "v3", "v4"])
                 .default_value("v3")
-                .help("Build for the given target architecture"),
+                .help(
+                    "Build for the given target architecture. `--toolchain blueshift` supports \
+                     only v3.",
+                ),
         )
         .arg(
             Arg::new("optimize_size")
@@ -487,13 +555,16 @@ fn main() {
                 .value_parser(clap::value_parser!(u32))
                 .help(
                     "Set the SBF stack frame size in bytes (default: 4096). Requires a \
-                     platform-tools version that supports the -sbf-stack-size LLVM option.",
+                     platform-tools version that supports the -sbf-stack-size LLVM option. Not \
+                     supported with `--toolchain blueshift`, which always uses 4096.",
                 ),
         )
         .arg(Arg::new("lto").long("lto").action(ArgAction::SetTrue).help(
             "Enable Link-Time Optimization (LTO) for all crates being built. This option may \
              decrease program size and CU consumption. The default option is LTO disabled, as one \
-             may get mixed results with it.",
+             may get mixed results with it. Not supported with `--toolchain blueshift`: to enable \
+             LTO with it, pass `-- --config 'profile.release.lto=\"fat\"'`, or set `lto = \
+             \"fat\"` under `[profile.release]` in Cargo.toml.",
         ))
         .arg(
             Arg::new("patch_binaries_for_nix")
@@ -501,7 +572,10 @@ fn main() {
                 .num_args(0..=1)
                 .default_missing_value("true")
                 .value_parser(["true", "false"])
-                .help("Patch the downloaded toolchain binaries to work on nix systems"),
+                .help(
+                    "Patch the downloaded toolchain binaries to work on nix systems. Not \
+                     supported with `--toolchain blueshift`.",
+                ),
         )
         .arg(
             Arg::new("abi_v2")
@@ -509,7 +583,7 @@ fn main() {
                 .action(ArgAction::SetTrue)
                 .help(
                     "Compile program for ABIv2. This is still an experimental features and only \
-                     works with `--arch v3`",
+                     works with `--arch v3`. Not supported with `--toolchain blueshift`.",
                 ),
         )
         .get_matches_from(args);
@@ -568,6 +642,7 @@ fn main() {
     };
 
     let config = Config {
+        toolchain: *matches.get_one::<Toolchain>("toolchain").unwrap(),
         cargo_args,
         target_directory,
         sbf_out_dir: sbf_out_dir.map(|sbf_out_dir| {
@@ -613,6 +688,10 @@ fn main() {
         use_abi_v2: matches.get_flag("abi_v2"),
     };
 
+    if config.toolchain == Toolchain::Blueshift {
+        blueshift::validate_config(&config);
+    }
+
     if config.use_abi_v2 && config.arch != "v3" {
         error!("--abi-v2 requires --arch v3");
         exit(1);
@@ -630,7 +709,13 @@ fn main() {
         .platform_tools_version
         .unwrap_or(DEFAULT_PLATFORM_TOOLS_VERSION);
 
-    if config.install_only {
+    if config.toolchain == Toolchain::Blueshift {
+        if config.install_only {
+            blueshift::install_tools();
+        } else {
+            build_with_blueshift(config, manifest_path);
+        }
+    } else if config.install_only {
         let platform_tools_version =
             validate_platform_tools_version(tools_version, DEFAULT_PLATFORM_TOOLS_VERSION);
         if !install_tools(&config, &platform_tools_version, true) {

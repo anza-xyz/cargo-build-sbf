@@ -93,7 +93,7 @@ fn patch_abi_v2_header(file_path: &PathBuf) {
     file.write_all(&4u32.to_le_bytes()).expect("File too small");
 }
 
-fn create_folders(config: &Config, deploy_folder: &PathBuf, debug_folder: &PathBuf) {
+pub(crate) fn create_folders(config: &Config, deploy_folder: &PathBuf, debug_folder: &PathBuf) {
     if !deploy_folder.exists() {
         create_directory(deploy_folder);
     }
@@ -119,7 +119,7 @@ fn strip_object(config: &Config, unstripped: &Path, stripped: &Path, llvm_bin: &
 }
 
 #[allow(clippy::too_many_arguments)]
-fn generate_debug_objects(
+pub(crate) fn generate_debug_objects(
     config: &Config,
     sbf_debug_dir: &Path,
     finalized_program: &str,
@@ -157,19 +157,22 @@ fn generate_debug_objects(
     program_debug_stripped
 }
 
-fn generate_release_objects(
+pub(crate) fn generate_release_objects(
     config: &Config,
     sbf_out_dir: &Path,
     program_unstripped_so: &Path,
     deploy_keypair: &PathBuf,
     debug_keypair: &Path,
     program_name: &str,
-    llvm_bin: &Path,
+    llvm_bin: Option<&Path>,
 ) -> PathBuf {
     let program_so = sbf_out_dir.join(format!("{program_name}.so"));
 
     if file_older_or_missing(program_unstripped_so, &program_so, config.arch) {
-        strip_object(config, program_unstripped_so, &program_so, llvm_bin);
+        match llvm_bin {
+            Some(llvm_bin) => strip_object(config, program_unstripped_so, &program_so, llvm_bin),
+            None => copy_file(program_unstripped_so, &program_so),
+        }
     }
 
     if !deploy_keypair.exists() {
@@ -240,58 +243,18 @@ pub fn post_process(
                 &deploy_keypair,
                 &debug_keypair,
                 &program_name,
-                &llvm_bin,
+                Some(&llvm_bin),
             )
         };
 
         if config.dump {
-            let mangled_name = format!("{}.mangled", program_dump.display());
-            {
-                let mangled =
-                    File::create(mangled_name.clone()).expect("failed to open mangled file");
-                let mut mangled_out = BufWriter::new(mangled);
-                let mut output = spawn(
-                    &llvm_bin.join("llvm-readelf"),
-                    ["-aW".as_ref(), program_unstripped_so.as_os_str()],
-                    config.generate_child_script_on_failure,
-                );
-                output.retain(|c| c != ':');
-                write!(mangled_out, "{output}").expect("write readelf output to mangled file");
-                if config.verbose {
-                    debug!("{output}");
-                }
-
-                let mut output = spawn(
-                    &llvm_bin.join("llvm-objdump"),
-                    [
-                        "--print-imm-hex".as_ref(),
-                        "--source".as_ref(),
-                        "--disassemble".as_ref(),
-                        program_unstripped_so.as_os_str(),
-                    ],
-                    config.generate_child_script_on_failure,
-                );
-                output.retain(|c| c != ':');
-                write!(mangled_out, "{output}").expect("write objdump output to mangled file");
-                if config.verbose {
-                    debug!("{output}");
-                }
-            }
-
-            {
-                let dump = File::create(&program_dump).expect("failed to open dump file");
-                let mut dump_out = BufWriter::new(dump);
-                let output = spawn(
-                    Path::new("rustfilt"),
-                    ["--input", mangled_name.as_str()],
-                    config.generate_child_script_on_failure,
-                );
-                write!(dump_out, "{output}").expect("write output of rustfilt");
-                std::fs::remove_file(mangled_name).expect("mangled file to be removed");
-                info!("Wrote {}", program_dump.display());
-            }
-
-            postprocess_dump(&program_dump);
+            dump_program(
+                config,
+                &llvm_bin.join("llvm-readelf"),
+                &llvm_bin.join("llvm-objdump"),
+                &program_unstripped_so,
+                &program_dump,
+            );
         }
 
         if config.arch != "v3" && config.arch != "v4" {
@@ -317,7 +280,7 @@ pub fn post_process(
 const DENY_SYSCALLS: &[&str] = &["sol_alloc_free_"];
 
 /// Only supported for v3 for now
-fn verify_program(program_path: &Path) {
+pub(crate) fn verify_program(program_path: &Path) {
     struct DummyContextObject {}
     impl ContextObject for DummyContextObject {
         fn consume(&mut self, _amount: u64) {}
@@ -411,6 +374,65 @@ fn check_undefined_symbols(config: &Config, platform_tools_dir: &Path, program: 
         );
         warn!("         Calling them will trigger a run-time error.");
     }
+}
+
+pub fn dump_program(
+    config: &Config,
+    readelf: &Path,
+    objdump: &Path,
+    program: &Path,
+    program_dump: &Path,
+) {
+    let mangled_name = format!("{}.mangled", program_dump.display());
+    {
+        let mangled = File::create(mangled_name.clone()).expect("failed to open mangled file");
+        let mut mangled_out = BufWriter::new(mangled);
+        let mut output = spawn(
+            readelf,
+            [
+                "--elf-output-style=GNU".as_ref(),
+                "-aW".as_ref(),
+                program.as_os_str(),
+            ],
+            config.generate_child_script_on_failure,
+        );
+        output.retain(|c| c != ':');
+        write!(mangled_out, "{output}").expect("write readelf output to mangled file");
+        if config.verbose {
+            debug!("{output}");
+        }
+
+        let mut output = spawn(
+            objdump,
+            [
+                "--print-imm-hex".as_ref(),
+                "--source".as_ref(),
+                "--disassemble".as_ref(),
+                program.as_os_str(),
+            ],
+            config.generate_child_script_on_failure,
+        );
+        output.retain(|c| c != ':');
+        write!(mangled_out, "{output}").expect("write objdump output to mangled file");
+        if config.verbose {
+            debug!("{output}");
+        }
+    }
+
+    {
+        let dump = File::create(program_dump).expect("failed to open dump file");
+        let mut dump_out = BufWriter::new(dump);
+        let output = spawn(
+            Path::new("rustfilt"),
+            ["--input", mangled_name.as_str()],
+            config.generate_child_script_on_failure,
+        );
+        write!(dump_out, "{output}").expect("write output of rustfilt");
+        std::fs::remove_file(mangled_name).expect("mangled file to be removed");
+        info!("Wrote {}", program_dump.display());
+    }
+
+    postprocess_dump(program_dump);
 }
 
 // Process dump file attributing call instructions with callee function names

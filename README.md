@@ -48,6 +48,66 @@ share a pre-provisioned toolchain across CI jobs or in a read-only home:
 export SOLANA_PLATFORM_TOOLS_DIR=/opt/solana-platform-tools
 ```
 
+## Blueshift toolchain
+
+`cargo build-sbf` can build programs with [Blueshift's upstream
+toolchain](https://github.com/blueshift-gg/cargo-build-sbpf), nightly Rust
+and `sbpf-linker`, instead of platform-tools:
+
+```
+cargo build-sbf --toolchain blueshift
+cargo test-sbf --toolchain blueshift
+```
+
+The default is `--toolchain platform-tools`.
+
+`--toolchain blueshift` doesn't work on Windows, where `sbpf-linker` isn't
+supported.
+
+With `--toolchain blueshift`, platform-tools are neither installed nor linked
+into rustup. The first build installs what it needs instead: the nightly
+toolchain with its `rust-src` and `llvm-tools` components, and `sbpf-linker`
+(through `cargo-binstall`).
+`--install-only`, `--force-tools-install` and `--skip-tools-install` apply to
+that toolchain.
+
+The toolchain builds for the `bpfel-unknown-none` target, which has no
+standard library, so programs must be `no_std` and define a panic handler:
+
+```rust
+#![cfg_attr(target_arch = "bpf", no_std)]
+
+#[cfg(target_arch = "bpf")]
+#[panic_handler]
+fn panic(_info: &core::panic::PanicInfo) -> ! {
+    loop {}
+}
+```
+
+It builds only for `--arch v3`.
+
+These options, specific to platform-tools, are rejected:
+
+* `--tools-version`
+* `--no-rustup-override`
+* `--patch-binaries-for-nix`
+* `--lto`
+* `--sbf-stack-size`
+* `--abi-v2`
+* `--generate-child-script-on-failure`
+
+These options are supported:
+
+* `--dump` writes the same ELF dump as with platform-tools, which requires
+  `rustfilt`.
+* `--optimize-size` builds with `opt-level=s`. LLVM 23 has no separate size
+  pipeline, so the linker optimizes with the default pipeline, guided by the
+  size attributes rustc emits.
+
+Programs go to the same deploy directory as with platform-tools, with a
+keypair. Release builds are published as linked, while debug builds are
+stripped with nightly's `llvm-objcopy`, as for platform-tools.
+
 ## SBFPv3 migration
 
 > [!IMPORTANT]  
