@@ -2,7 +2,7 @@ use {
     cargo_build_sbf::utils::{
         is_version_string, solana_cli::warn_if_installed_with_solana_cli, spawn,
     },
-    clap::{Arg, crate_description, crate_name, crate_version},
+    clap::{Arg, ArgAction, crate_description, crate_name, crate_version},
     log::*,
     std::{
         env,
@@ -241,41 +241,41 @@ fn main() {
     let matches = clap::Command::new(crate_name!())
         .about(crate_description!())
         .version(crate_version!())
-        .trailing_var_arg(true)
+        // Keep the clap 3 help layout: a `name version` header and options sorted alphabetically.
+        .help_template(
+            "{name} {version}\n{about-with-newline}\n{usage-heading} {usage}\n\n{all-args}",
+        )
+        .next_display_order(None)
         .arg(
             Arg::new("sbf_sdk")
                 .long("sbf-sdk")
                 .value_name("PATH")
-                .takes_value(true)
                 .help("UNUSED: Path to the Solana SBF SDK"),
         )
         .arg(
             Arg::new("features")
                 .long("features")
                 .value_name("FEATURES")
-                .takes_value(true)
-                .multiple_occurrences(true)
-                .multiple_values(true)
+                .num_args(1..)
+                .action(ArgAction::Append)
                 .help("Space-separated list of features to activate"),
         )
         .arg(
             Arg::new("no_default_features")
                 .long("no-default-features")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Do not activate the `default` feature"),
         )
         .arg(
             Arg::new("test")
                 .long("test")
                 .value_name("NAME")
-                .takes_value(true)
                 .help("Test only the specified test target"),
         )
         .arg(
             Arg::new("manifest_path")
                 .long("manifest-path")
                 .value_name("PATH")
-                .takes_value(true)
                 .help("Path to Cargo.toml"),
         )
         .arg(
@@ -283,47 +283,45 @@ fn main() {
                 .long("package")
                 .short('p')
                 .value_name("SPEC")
-                .takes_value(true)
-                .multiple_occurrences(true)
-                .multiple_values(true)
+                .num_args(1..)
+                .action(ArgAction::Append)
                 .help("Package to run tests for"),
         )
         .arg(
             Arg::new("sbf_out_dir")
                 .long("sbf-out-dir")
                 .value_name("DIRECTORY")
-                .takes_value(true)
                 .help("Place final SBF build artifacts in this directory"),
         )
         .arg(
             Arg::new("no_run")
                 .long("no-run")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Compile, but don't run tests"),
         )
         .arg(
             Arg::new("offline")
                 .long("offline")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Run without accessing the network"),
         )
         .arg(
             Arg::new("generate_child_script_on_failure")
                 .long("generate-child-script-on-failure")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Generate a shell script to rerun a failed subcommand"),
         )
         .arg(
             Arg::new("verbose")
                 .short('v')
                 .long("verbose")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help("Use verbose output"),
         )
         .arg(
             Arg::new("workspace")
                 .long("workspace")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .alias("all")
                 .help("Test all Solana packages in the workspace"),
         )
@@ -331,15 +329,18 @@ fn main() {
             Arg::new("jobs")
                 .short('j')
                 .long("jobs")
-                .takes_value(true)
                 .value_name("N")
-                .validator(|val| val.parse::<usize>().map_err(|e| e.to_string()))
+                .value_parser(|val: &str| {
+                    val.parse::<usize>()
+                        .map(|_| val.to_string())
+                        .map_err(|e| e.to_string())
+                })
                 .help("Number of parallel jobs, defaults to # of CPUs"),
         )
         .arg(
             Arg::new("arch")
                 .long("arch")
-                .possible_values(["v0", "v1", "v2", "v3"])
+                .value_parser(["v0", "v1", "v2", "v3"])
                 .default_value("v3")
                 .help("Build for the given target architecture"),
         )
@@ -347,14 +348,15 @@ fn main() {
             Arg::new("extra_cargo_test_args")
                 .value_name("extra args for cargo test and the test binary")
                 .index(1)
-                .multiple_occurrences(true)
-                .multiple_values(true)
+                .num_args(1..)
+                .action(ArgAction::Append)
+                .trailing_var_arg(true)
                 .help("All extra arguments are passed through to cargo test"),
         )
         .arg(
             Arg::new("skip_tools_install")
                 .long("skip-tools-install")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help(
                     "Passed through to cargo-build-sbf. Skip downloading and installing \
                      platform-tools",
@@ -363,7 +365,7 @@ fn main() {
         .arg(
             Arg::new("no_rustup_override")
                 .long("no-rustup-override")
-                .takes_value(false)
+                .action(ArgAction::SetTrue)
                 .help(
                     "Passed through to cargo-build-sbf. Do not use rustup to manage the toolchain",
                 ),
@@ -372,40 +374,48 @@ fn main() {
             Arg::new("tools_version")
                 .long("tools-version")
                 .value_name("STRING")
-                .takes_value(true)
-                .validator(is_version_string)
+                .value_parser(|val: &str| is_version_string(val).map(|()| val.to_string()))
                 .help(
                     "platform-tools version to use or to install, a version string, e.g. \"v1.32\"",
                 ),
         )
         .get_matches_from(args);
 
-    if matches.is_present("sbf_sdk") {
+    if matches.contains_id("sbf_sdk") {
         println!(
             "--sbf-sdk ignored, argument has been deprecated and will be removed in a future \
              release."
         );
     }
     let mut config = Config {
-        sbf_out_dir: matches.value_of_t("sbf_out_dir").ok(),
+        sbf_out_dir: matches.get_one::<String>("sbf_out_dir").cloned(),
         extra_cargo_test_args: matches
-            .values_of_t("extra_cargo_test_args")
-            .ok()
+            .get_many::<String>("extra_cargo_test_args")
+            .map(|vals| vals.cloned().collect())
             .unwrap_or_default(),
-        platform_tools_version: matches.value_of_t("tools_version").ok(),
-        features: matches.values_of_t("features").ok().unwrap_or_default(),
-        packages: matches.values_of_t("packages").ok().unwrap_or_default(),
-        generate_child_script_on_failure: matches.is_present("generate_child_script_on_failure"),
-        test_name: matches.value_of_t("test").ok(),
-        no_default_features: matches.is_present("no_default_features"),
-        no_run: matches.is_present("no_run"),
-        offline: matches.is_present("offline"),
-        skip_tools_install: matches.is_present("skip_tools_install"),
-        no_rustup_override: matches.is_present("no_rustup_override"),
-        verbose: matches.is_present("verbose"),
-        workspace: matches.is_present("workspace"),
-        jobs: matches.value_of_t("jobs").ok(),
-        arch: matches.value_of("arch").unwrap(),
+        platform_tools_version: matches.get_one::<String>("tools_version").cloned(),
+        features: matches
+            .get_many::<String>("features")
+            .map(|vals| vals.cloned().collect())
+            .unwrap_or_default(),
+        packages: matches
+            .get_many::<String>("packages")
+            .map(|vals| vals.cloned().collect())
+            .unwrap_or_default(),
+        generate_child_script_on_failure: matches.get_flag("generate_child_script_on_failure"),
+        test_name: matches.get_one::<String>("test").cloned(),
+        no_default_features: matches.get_flag("no_default_features"),
+        no_run: matches.get_flag("no_run"),
+        offline: matches.get_flag("offline"),
+        skip_tools_install: matches.get_flag("skip_tools_install"),
+        no_rustup_override: matches.get_flag("no_rustup_override"),
+        verbose: matches.get_flag("verbose"),
+        workspace: matches.get_flag("workspace"),
+        jobs: matches.get_one::<String>("jobs").cloned(),
+        arch: matches
+            .get_one::<String>("arch")
+            .map(String::as_str)
+            .unwrap(),
         ..Config::default()
     };
 
@@ -428,7 +438,9 @@ fn main() {
         config.extra_cargo_test_args.insert(0, em_dash);
     }
 
-    let manifest_path: Option<PathBuf> = matches.value_of_t("manifest_path").ok();
+    let manifest_path: Option<PathBuf> = matches
+        .get_one::<String>("manifest_path")
+        .map(PathBuf::from);
     test_solana(config, manifest_path);
 
     // Repeat the warning so the test output doesn't bury it.
