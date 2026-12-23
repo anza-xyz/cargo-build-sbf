@@ -18,8 +18,8 @@ jobs:
       matrix:
         os:
           # These are all the targets we build the tools for
-          - ubuntu-22.04
-          - ubuntu-22.04-arm
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
           - macos-latest
           - windows-latest
     runs-on: ${{ matrix.os }}
