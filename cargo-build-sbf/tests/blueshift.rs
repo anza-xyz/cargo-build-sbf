@@ -227,5 +227,5 @@ fn test_unknown_toolchain() {
         .args(["--toolchain", "gcc"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("\"gcc\" isn't a valid value"));
+        .stderr(predicate::str::contains("invalid value 'gcc'"));
 }
