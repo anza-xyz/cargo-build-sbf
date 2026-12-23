@@ -298,10 +298,6 @@ fn main() {
     let matches = clap::Command::new(crate_name!())
         .about(crate_description!())
         .version(version)
-        // Keep the clap 3 help layout: a `name version` header and options sorted alphabetically.
-        .help_template(
-            "{name} {version}\n{about-with-newline}\n{usage-heading} {usage}\n\n{all-args}",
-        )
         .next_display_order(None)
         .arg(
             Arg::new("sbf_out_dir")
@@ -457,11 +453,7 @@ fn main() {
                 .short('j')
                 .long("jobs")
                 .value_name("N")
-                .value_parser(|val: &str| {
-                    val.parse::<usize>()
-                        .map(|_| val.to_string())
-                        .map_err(|e| e.to_string())
-                })
+                .value_parser(clap::value_parser!(u32))
                 .help("Number of parallel jobs, defaults to # of CPUs"),
         )
         .arg(
@@ -498,7 +490,6 @@ fn main() {
         .arg(
             Arg::new("patch_binaries_for_nix")
                 .long("patch-binaries-for-nix")
-                .num_args(0..=1)
                 .default_missing_value("true")
                 .value_parser(["true", "false"])
                 .help("Patch the downloaded toolchain binaries to work on nix systems"),
@@ -598,7 +589,7 @@ fn main() {
         verbose: matches.get_flag("verbose"),
         quiet: matches.get_flag("quiet"),
         workspace: matches.get_flag("workspace"),
-        jobs: matches.get_one::<String>("jobs").cloned(),
+        jobs: matches.get_one::<u32>("jobs").map(|val| val.to_string()),
         arch: matches
             .get_one::<String>("arch")
             .map(String::as_str)
