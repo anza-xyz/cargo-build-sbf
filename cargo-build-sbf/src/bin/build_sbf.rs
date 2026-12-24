@@ -490,6 +490,7 @@ fn main() {
         .arg(
             Arg::new("patch_binaries_for_nix")
                 .long("patch-binaries-for-nix")
+                .num_args(0..=1)
                 .default_missing_value("true")
                 .value_parser(["true", "false"])
                 .help("Patch the downloaded toolchain binaries to work on nix systems"),

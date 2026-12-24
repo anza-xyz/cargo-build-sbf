@@ -512,6 +512,14 @@ fn test_version() {
         )));
 }
 
+#[test]
+fn test_patch_binaries_for_nix_without_value() {
+    cargo_bin_cmd!("cargo-build-sbf")
+        .args(["--patch-binaries-for-nix", "--version"])
+        .assert()
+        .success();
+}
+
 // ---------------------------------------------------------------------------
 // Platform-tools installation tests.
 // ---------------------------------------------------------------------------
