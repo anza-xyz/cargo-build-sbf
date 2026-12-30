@@ -1,6 +1,6 @@
 use {
     cargo_build_sbf::utils::{
-        is_version_string, solana_cli::warn_if_installed_with_solana_cli, spawn,
+        is_version_string, solana_cli::warn_if_installed_with_solana_cli, spawn_inherit,
     },
     clap::{Arg, ArgAction, crate_description, crate_name, crate_version},
     log::*,
@@ -112,7 +112,7 @@ fn test_solana_package(
         }
     }
 
-    spawn(
+    spawn_inherit(
         &config.cargo_build_sbf,
         &build_sbf_args,
         config.generate_child_script_on_failure,
@@ -154,7 +154,7 @@ fn test_solana_package(
     for extra_cargo_test_arg in &config.extra_cargo_test_args {
         cargo_args.push(extra_cargo_test_arg);
     }
-    spawn(
+    spawn_inherit(
         &config.cargo,
         &cargo_args,
         config.generate_child_script_on_failure,

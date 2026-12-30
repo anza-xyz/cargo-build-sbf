@@ -15,6 +15,27 @@ use {
 
 pub mod solana_cli;
 
+fn handle_child_failure(program: &Path, msg: &str, generate_child_script_on_failure: bool) -> ! {
+    if !generate_child_script_on_failure {
+        exit(1);
+    }
+    error!("cargo-build-sbf exited on command execution failure");
+    let script_name = format!(
+        "cargo-build-sbf-child-script-{}.sh",
+        program.file_name().unwrap().to_str().unwrap(),
+    );
+    let file = File::create(&script_name).unwrap();
+    let mut out = BufWriter::new(file);
+    for (key, value) in env::vars() {
+        writeln!(out, "{key}=\"{value}\" \\").unwrap();
+    }
+    write!(out, "{}", program.display()).unwrap();
+    writeln!(out, "{msg}").unwrap();
+    out.flush().unwrap();
+    error!("To rerun the failed command for debugging use {script_name}");
+    exit(1);
+}
+
 pub fn spawn<I, S>(program: &Path, args: I, generate_child_script_on_failure: bool) -> String
 where
     I: IntoIterator<Item = S>,
@@ -38,24 +59,7 @@ where
 
     let output = child.wait_with_output().expect("failed to wait on child");
     if !output.status.success() {
-        if !generate_child_script_on_failure {
-            exit(1);
-        }
-        error!("cargo-build-sbf exited on command execution failure");
-        let script_name = format!(
-            "cargo-build-sbf-child-script-{}.sh",
-            program.file_name().unwrap().to_str().unwrap(),
-        );
-        let file = File::create(&script_name).unwrap();
-        let mut out = BufWriter::new(file);
-        for (key, value) in env::vars() {
-            writeln!(out, "{key}=\"{value}\" \\").unwrap();
-        }
-        write!(out, "{}", program.display()).unwrap();
-        writeln!(out, "{msg}").unwrap();
-        out.flush().unwrap();
-        error!("To rerun the failed command for debugging use {script_name}");
-        exit(1);
+        handle_child_failure(program, &msg, generate_child_script_on_failure);
     }
     output
         .stdout
@@ -63,6 +67,31 @@ where
         .iter()
         .map(|&c| c as char)
         .collect::<String>()
+}
+
+pub fn spawn_inherit<I, S>(program: &Path, args: I, generate_child_script_on_failure: bool)
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let args = Vec::from_iter(args);
+    let msg = args
+        .iter()
+        .map(|arg| arg.as_ref().to_str().unwrap_or("?"))
+        .join(" ");
+    info!("spawn: {program:?} {msg}");
+
+    let status = Command::new(program)
+        .args(args)
+        .status()
+        .unwrap_or_else(|err| {
+            error!("Failed to execute {}: {}", program.display(), err);
+            exit(1);
+        });
+
+    if !status.success() {
+        handle_child_failure(program, &msg, generate_child_script_on_failure);
+    }
 }
 
 pub(crate) fn create_directory(path: &PathBuf) {
