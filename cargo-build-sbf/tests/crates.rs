@@ -671,3 +671,28 @@ fn test_cargo_test_sbf_unmatched_package() {
             .stderr(predicate::str::contains("test root package").not());
     }
 }
+
+#[test]
+#[serial]
+fn test_cargo_test_sbf_prints_test_output() {
+    let cwd = env::current_dir().expect("Unable to get current working directory");
+    let toml = cwd
+        .join("tests")
+        .join("crates")
+        .join("noop")
+        .join("Cargo.toml");
+    // cargo-test-sbf takes cargo-build-sbf from PATH, so put the one under test first.
+    let mut path = vec![
+        Path::new(env!("CARGO_BIN_EXE_cargo-build-sbf"))
+            .parent()
+            .unwrap()
+            .to_path_buf(),
+    ];
+    path.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+    cargo_bin_cmd!("cargo-test-sbf")
+        .env("PATH", env::join_paths(path).unwrap())
+        .args(["--manifest-path", &format!("{}", toml.display())])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("test result: ok"));
+}
